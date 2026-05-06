@@ -1,0 +1,63 @@
+body {
+  margin: 0;
+  background: #f5f7fb;
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.app-sider {
+  background: #ffffff;
+  border-right: 1px solid #e6e8ee;
+}
+
+.brand {
+  padding: 20px;
+}
+
+.brand h4 {
+  margin-bottom: 4px;
+}
+
+.app-header {
+  background: #ffffff;
+  border-bottom: 1px solid #e6e8ee;
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+}
+
+.app-content {
+  padding: 24px;
+}
+
+.page-stack {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.login-page {
+  display: flex;
+  min-height: calc(100vh - 112px);
+  align-items: center;
+  justify-content: center;
+}
+
+.login-card {
+  width: 360px;
+}
+
+.chat-window {
+  min-height: 320px;
+}
+
+.ask-bar {
+  width: 100%;
+}
+
+.top-gap {
+  margin-top: 16px;
+}

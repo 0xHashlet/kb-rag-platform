@@ -1,0 +1,558 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector")]
+}
+
+enum UserStatus {
+  active
+  disabled
+}
+
+enum KnowledgeBaseStatus {
+  draft
+  active
+  archived
+}
+
+enum DocumentStatus {
+  uploaded
+  parsing
+  parsed
+  chunking
+  embedding
+  indexed
+  failed
+  published
+  archived
+}
+
+enum IngestionJobStatus {
+  queued
+  running
+  succeeded
+  failed
+  retrying
+  canceled
+}
+
+enum AclSubjectType {
+  user
+  role
+  department
+}
+
+enum ChatMessageRole {
+  user
+  assistant
+  system
+}
+
+enum ChatMessageStatus {
+  pending
+  streaming
+  completed
+  failed
+  refused
+}
+
+enum FeedbackType {
+  like
+  dislike
+  issue
+}
+
+enum EvalRunStatus {
+  queued
+  running
+  completed
+  failed
+}
+
+enum ModelKind {
+  chat
+  embedding
+  rerank
+}
+
+enum UsageSource {
+  chat
+  embedding
+  rerank
+  evaluation
+}
+
+model User {
+  id             String        @id @default(cuid())
+  tenantId       String
+  organizationId String?
+  email          String
+  name           String
+  passwordHash   String
+  status         UserStatus    @default(active)
+  departmentId   String?
+  department     Department?   @relation(fields: [departmentId], references: [id])
+  roles          UserRole[]
+  kbMemberships  KnowledgeBaseMember[]
+  documentAcls   DocumentAcl[]
+  chatSessions   ChatSession[]
+  feedback       Feedback[]
+  usageLogs      UsageLog[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([tenantId, email])
+  @@index([tenantId, departmentId])
+}
+
+model Role {
+  id             String        @id @default(cuid())
+  tenantId       String
+  organizationId String?
+  code           String
+  name           String
+  description    String?
+  users          UserRole[]
+  permissions    RolePermission[]
+  kbMemberships  KnowledgeBaseMember[]
+  documentAcls   DocumentAcl[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([tenantId, code])
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  name        String
+  description String?
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+}
+
+model Department {
+  id             String        @id @default(cuid())
+  tenantId       String
+  organizationId String?
+  name           String
+  parentId       String?
+  parent         Department?   @relation("DepartmentTree", fields: [parentId], references: [id])
+  children       Department[]  @relation("DepartmentTree")
+  users          User[]
+  kbMemberships  KnowledgeBaseMember[]
+  documentAcls   DocumentAcl[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([tenantId, parentId])
+}
+
+model UserRole {
+  userId    String
+  roleId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, roleId])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+
+  @@id([roleId, permissionId])
+}
+
+model KnowledgeBase {
+  id             String                @id @default(cuid())
+  tenantId       String
+  organizationId String?
+  name           String
+  description    String?
+  status         KnowledgeBaseStatus   @default(draft)
+  ownerId        String?
+  members        KnowledgeBaseMember[]
+  documents      Document[]
+  chatSessions   ChatSession[]
+  evalQuestions  EvalQuestion[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([tenantId, status])
+}
+
+model KnowledgeBaseMember {
+  id              String         @id @default(cuid())
+  tenantId        String
+  knowledgeBaseId String
+  subjectType     AclSubjectType
+  userId          String?
+  roleId          String?
+  departmentId    String?
+  canManage       Boolean        @default(false)
+  canWrite        Boolean        @default(false)
+  canRead         Boolean        @default(true)
+  knowledgeBase   KnowledgeBase  @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  user            User?          @relation(fields: [userId], references: [id])
+  role            Role?          @relation(fields: [roleId], references: [id])
+  department      Department?    @relation(fields: [departmentId], references: [id])
+  createdAt       DateTime       @default(now())
+
+  @@index([tenantId, knowledgeBaseId, subjectType])
+}
+
+model Document {
+  id                String            @id @default(cuid())
+  tenantId          String
+  organizationId    String?
+  knowledgeBaseId   String
+  title             String
+  mimeType          String
+  storageKey        String
+  sourceUrl         String?
+  status            DocumentStatus    @default(uploaded)
+  currentVersionId  String?
+  knowledgeBase     KnowledgeBase     @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  versions          DocumentVersion[]
+  chunks            DocumentChunk[]
+  acls              DocumentAcl[]
+  ingestionJobs     IngestionJob[]
+  citations         Citation[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@index([tenantId, knowledgeBaseId, status])
+}
+
+model DocumentVersion {
+  id          String          @id @default(cuid())
+  tenantId    String
+  documentId  String
+  version     Int
+  fileHash    String
+  storageKey  String
+  status      DocumentStatus @default(uploaded)
+  metadata    Json?
+  document    Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunks      DocumentChunk[]
+  createdAt   DateTime       @default(now())
+
+  @@unique([documentId, version])
+  @@index([tenantId, documentId])
+}
+
+model DocumentChunk {
+  id                String          @id @default(cuid())
+  tenantId          String
+  documentId        String
+  documentVersionId String
+  knowledgeBaseId   String
+  content           String
+  contentHash       String?
+  page              Int?
+  sectionTitle      String?
+  chunkIndex        Int
+  tokenCount        Int?
+  metadata          Json?
+  indexedAt         DateTime?
+  document          Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentVersion   DocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Cascade)
+  embedding         ChunkEmbedding?
+  citations         Citation[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([documentVersionId, chunkIndex])
+  @@index([tenantId, knowledgeBaseId])
+  @@index([tenantId, documentId])
+}
+
+model DocumentAcl {
+  id          String         @id @default(cuid())
+  tenantId    String
+  documentId  String
+  subjectType AclSubjectType
+  userId      String?
+  roleId      String?
+  departmentId String?
+  canRead     Boolean        @default(true)
+  canManage   Boolean        @default(false)
+  document    Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user        User?          @relation(fields: [userId], references: [id])
+  role        Role?          @relation(fields: [roleId], references: [id])
+  department  Department?    @relation(fields: [departmentId], references: [id])
+  createdAt   DateTime       @default(now())
+
+  @@index([tenantId, documentId, subjectType])
+}
+
+model ChunkEmbedding {
+  id          String          @id @default(cuid())
+  tenantId    String
+  chunkId     String          @unique
+  providerId  String?
+  modelConfigId String?
+  vectorId    String?
+  dimensions  Int
+  embedding   Unsupported("vector")?
+  metadata    Json?
+  chunk       DocumentChunk   @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  provider    ModelProvider?  @relation(fields: [providerId], references: [id])
+  modelConfig ModelConfig?    @relation(fields: [modelConfigId], references: [id])
+  createdAt   DateTime        @default(now())
+
+  @@index([tenantId, providerId])
+}
+
+model IngestionJob {
+  id          String             @id @default(cuid())
+  tenantId    String
+  documentId  String
+  status      IngestionJobStatus @default(queued)
+  stage       DocumentStatus     @default(uploaded)
+  errorMessage String?
+  retryCount  Int                @default(0)
+  maxRetries  Int                @default(3)
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  durationMs  Int?
+  metadata    Json?
+  document    Document           @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@index([tenantId, status, stage])
+}
+
+model ChatSession {
+  id              String          @id @default(cuid())
+  tenantId        String
+  userId          String
+  knowledgeBaseId String?
+  title           String
+  user            User            @relation(fields: [userId], references: [id])
+  knowledgeBase   KnowledgeBase?  @relation(fields: [knowledgeBaseId], references: [id])
+  messages        ChatMessage[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([tenantId, userId])
+}
+
+model ChatMessage {
+  id              String            @id @default(cuid())
+  tenantId        String
+  sessionId       String
+  role            ChatMessageRole
+  status          ChatMessageStatus @default(pending)
+  question        String?
+  answer          String?
+  modelConfigId   String?
+  inputTokens     Int               @default(0)
+  outputTokens    Int               @default(0)
+  durationMs      Int?
+  errorMessage    String?
+  metadata        Json?
+  session         ChatSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  modelConfig     ModelConfig?      @relation(fields: [modelConfigId], references: [id])
+  citations       Citation[]
+  retrievalLogs   RetrievalLog[]
+  feedback        Feedback[]
+  usageLogs       UsageLog[]
+  createdAt       DateTime          @default(now())
+
+  @@index([tenantId, sessionId, role])
+}
+
+model RetrievalLog {
+  id            String       @id @default(cuid())
+  tenantId      String
+  chatMessageId String?
+  query         String
+  rewrittenQuery String?
+  knowledgeBaseIds String[]
+  recalledChunks Json
+  scores        Json?
+  filteredCount Int          @default(0)
+  durationMs    Int?
+  chatMessage   ChatMessage? @relation(fields: [chatMessageId], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+
+  @@index([tenantId, chatMessageId])
+}
+
+model Citation {
+  id            String        @id @default(cuid())
+  tenantId      String
+  chatMessageId String
+  documentId    String
+  chunkId       String
+  documentTitle String
+  page          Int?
+  sectionTitle  String?
+  sourceUrl     String?
+  quote         String?
+  chatMessage   ChatMessage   @relation(fields: [chatMessageId], references: [id], onDelete: Cascade)
+  document      Document      @relation(fields: [documentId], references: [id])
+  chunk         DocumentChunk @relation(fields: [chunkId], references: [id])
+  createdAt     DateTime      @default(now())
+
+  @@index([tenantId, chatMessageId])
+}
+
+model Feedback {
+  id            String       @id @default(cuid())
+  tenantId      String
+  userId        String
+  chatMessageId String?
+  type          FeedbackType
+  content       String?
+  metadata      Json?
+  user          User         @relation(fields: [userId], references: [id])
+  chatMessage   ChatMessage? @relation(fields: [chatMessageId], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+
+  @@index([tenantId, userId, type])
+}
+
+model EvalDataset {
+  id          String         @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  questions   EvalQuestion[]
+  runs        EvalRun[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([tenantId])
+}
+
+model EvalQuestion {
+  id              String         @id @default(cuid())
+  tenantId        String
+  datasetId       String
+  knowledgeBaseId String?
+  question        String
+  expectedAnswer  String?
+  expectedCitations Json?
+  tags            String[]
+  dataset         EvalDataset    @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  knowledgeBase   KnowledgeBase? @relation(fields: [knowledgeBaseId], references: [id])
+  results         EvalResult[]
+  createdAt       DateTime       @default(now())
+
+  @@index([tenantId, datasetId])
+}
+
+model EvalRun {
+  id            String        @id @default(cuid())
+  tenantId      String
+  datasetId     String
+  status        EvalRunStatus @default(queued)
+  modelConfigId String?
+  metrics       Json?
+  errorMessage  String?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  dataset       EvalDataset   @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  modelConfig   ModelConfig?  @relation(fields: [modelConfigId], references: [id])
+  results       EvalResult[]
+  createdAt     DateTime      @default(now())
+
+  @@index([tenantId, status])
+}
+
+model EvalResult {
+  id              String       @id @default(cuid())
+  tenantId        String
+  evalRunId       String
+  evalQuestionId  String
+  answer          String?
+  retrievedChunks Json?
+  citations       Json?
+  recallAtK       Float?
+  precisionAtK    Float?
+  citationAccuracy Float?
+  answerRelevance Float?
+  humanScore      Float?
+  durationMs      Int?
+  usageLogId      String?
+  evalRun         EvalRun      @relation(fields: [evalRunId], references: [id], onDelete: Cascade)
+  evalQuestion    EvalQuestion @relation(fields: [evalQuestionId], references: [id], onDelete: Cascade)
+  usageLog        UsageLog?    @relation(fields: [usageLogId], references: [id])
+  createdAt       DateTime     @default(now())
+
+  @@index([tenantId, evalRunId])
+}
+
+model ModelProvider {
+  id          String          @id @default(cuid())
+  tenantId    String
+  name        String
+  type        String
+  baseUrl     String?
+  isEnabled   Boolean         @default(true)
+  configs     ModelConfig[]
+  embeddings  ChunkEmbedding[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([tenantId, name])
+}
+
+model ModelConfig {
+  id            String          @id @default(cuid())
+  tenantId      String
+  providerId    String
+  name          String
+  model         String
+  kind          ModelKind
+  inputPrice    Decimal?        @db.Decimal(12, 6)
+  outputPrice   Decimal?        @db.Decimal(12, 6)
+  maxTokens     Int?
+  isDefault     Boolean         @default(false)
+  isEnabled     Boolean         @default(true)
+  provider      ModelProvider   @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  chatMessages  ChatMessage[]
+  evalRuns      EvalRun[]
+  usageLogs     UsageLog[]
+  embeddings    ChunkEmbedding[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([tenantId, kind, isEnabled])
+}
+
+model UsageLog {
+  id             String        @id @default(cuid())
+  tenantId       String
+  userId         String?
+  chatMessageId  String?
+  modelConfigId  String
+  source         UsageSource
+  inputTokens    Int           @default(0)
+  outputTokens   Int           @default(0)
+  totalTokens    Int           @default(0)
+  cost           Decimal       @default(0) @db.Decimal(12, 6)
+  durationMs     Int?
+  metadata       Json?
+  user           User?         @relation(fields: [userId], references: [id])
+  chatMessage    ChatMessage?  @relation(fields: [chatMessageId], references: [id], onDelete: SetNull)
+  modelConfig    ModelConfig   @relation(fields: [modelConfigId], references: [id])
+  evalResults    EvalResult[]
+  createdAt      DateTime      @default(now())
+
+  @@index([tenantId, source, createdAt])
+  @@index([tenantId, modelConfigId])
+}

@@ -1,0 +1,24 @@
+{
+  "name": "enterprise-knowledge-qa",
+  "version": "0.1.0",
+  "private": true,
+  "description": "企业生产级知识库问答系统 Monorepo",
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md,css,prisma,yml,yaml}\"",
+    "db:generate": "pnpm --filter @enterprise-knowledge-qa/database db:generate",
+    "db:migrate": "pnpm --filter @enterprise-knowledge-qa/database db:migrate"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.19.1",
+    "@typescript-eslint/parser": "^8.19.1",
+    "eslint": "^9.17.0",
+    "eslint-config-prettier": "^9.1.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2"
+  }
+}
